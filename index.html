@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle do motor de passo · ESP32 BLE</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#171b21; --line:#262c35; --text:#e6e9ee; --muted:#8a94a3;
+    --accent:#3fb6a8; --accent-2:#2a8c81; --warn:#e0a33a; --danger:#e0533a; --ok:#58c472;
+    --radius:12px; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:880px;margin:0 auto;padding:20px 16px 40px}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  h1{font-size:19px;margin:0;font-weight:650;letter-spacing:.2px;flex:1}
+  .pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:99px;
+        background:var(--panel);border:1px solid var(--line);font-size:13px;color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:#555}
+  .pill.on .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .pill.on{color:var(--text)}
+  .grid{display:grid;gap:14px;grid-template-columns:1fr 1fr}
+  @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);
+           margin:0 0 12px;font-weight:600}
+  .full{grid-column:1/-1}
+  button{font:inherit;color:var(--text);background:#222832;border:1px solid #333b47;
+         border-radius:9px;padding:10px 14px;cursor:pointer;transition:background .12s,transform .05s;
+         touch-action:manipulation;user-select:none;-webkit-user-select:none}
+  button:hover{background:#2a313c}
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .primary{background:var(--accent-2);border-color:var(--accent)}
+  .primary:hover{background:var(--accent)}
+  .danger{background:#5a2219;border-color:var(--danger);color:#ffd9d2;font-weight:700}
+  .danger:hover{background:#7a2c20}
+  .readout{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .ro{background:#12161b;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .ro .k{font-size:11.5px;color:var(--muted)}
+  .ro .v{font:600 20px/1.2 var(--mono);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ro .s{font:12px var(--mono);color:var(--muted)}
+  .flags{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .flag{font-size:12px;padding:3px 9px;border-radius:6px;border:1px solid var(--line);color:var(--muted)}
+  .flag.on{color:#0f1216;background:var(--accent);border-color:var(--accent)}
+  .flag.warn.on{background:var(--warn);border-color:var(--warn)}
+  .jog{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .jog button{padding:22px 10px;font-size:17px;font-weight:650}
+  .jog button.held{background:var(--accent-2);border-color:var(--accent)}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:8px}
+  label{font-size:12.5px;color:var(--muted);display:block;margin-bottom:5px}
+  input,select{font:inherit;color:var(--text);background:#12161b;border:1px solid #333b47;
+               border-radius:9px;padding:9px 10px;width:100%}
+  input:focus,select:focus{outline:2px solid var(--accent-2);outline-offset:0}
+  .row{display:flex;gap:8px;align-items:flex-end}
+  .row > *{flex:1}
+  .row > button{flex:0 0 auto}
+  .stack{display:flex;flex-direction:column;gap:12px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap}
+  .btns button{flex:1}
+  .estop{width:100%;padding:16px;font-size:17px;letter-spacing:1px}
+  #log{font:12px/1.5 var(--mono);color:var(--muted);background:#0c0f13;border:1px solid var(--line);
+       border-radius:10px;padding:10px;height:130px;overflow:auto;white-space:pre-wrap}
+  .notice{background:#2a2112;border:1px solid #5a4520;color:#f3d79a;border-radius:10px;
+          padding:12px 14px;margin-bottom:14px;display:none}
+  .disabled-ui .needs-conn{opacity:.45;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="wrap disabled-ui" id="app">
+  <header>
+    <h1>Motor de passo · ESP32 BLE</h1>
+    <span class="pill" id="connPill"><span class="dot"></span><span id="connText">Desconectado</span></span>
+    <button class="primary" id="btnConnect">Conectar</button>
+  </header>
+
+  <div class="notice" id="notice"></div>
+
+  <div class="grid">
+    <!-- Estado -->
+    <section class="card full needs-conn">
+      <h2>Estado</h2>
+      <div class="readout">
+        <div class="ro"><div class="k">Posição</div><div class="v" id="roPos">—</div><div class="s" id="roPosSteps">— passos</div></div>
+        <div class="ro"><div class="k">Velocidade</div><div class="v" id="roSpd">—</div><div class="s" id="roSpdSteps">— passos/s</div></div>
+        <div class="ro"><div class="k">Alvo</div><div class="v" id="roTgt">—</div><div class="s" id="roTgtSteps">—</div></div>
+      </div>
+      <div class="flags">
+        <span class="flag" id="fRun">Girando</span>
+        <span class="flag" id="fCont">Contínuo</span>
+        <span class="flag" id="fEn">Habilitado</span>
+        <span class="flag warn" id="fB1">Botão D25</span>
+        <span class="flag warn" id="fB2">Botão D26</span>
+      </div>
+    </section>
+
+    <!-- Jog -->
+    <section class="card needs-conn">
+      <h2>Mover manual</h2>
+      <div class="jog">
+        <button id="jogRev">◀ Sentido −</button>
+        <button id="jogFwd">Sentido + ▶</button>
+      </div>
+      <div class="hint">Segure para girar, solte para parar (igual aos botões D25/D26).</div>
+      <div class="btns" style="margin-top:12px">
+        <button id="btnRunRev">Contínuo −</button>
+        <button id="btnStop">Parar</button>
+        <button id="btnRunFwd">Contínuo +</button>
+      </div>
+    </section>
+
+    <!-- Posição -->
+    <section class="card needs-conn">
+      <h2>Posicionar</h2>
+      <div class="stack">
+        <div class="row">
+          <div><label for="moveVal">Mover relativo</label><input id="moveVal" type="number" step="any" value="1"></div>
+          <div style="flex:0 0 110px"><label for="unit">Unidade</label>
+            <select id="unit"><option value="rev">voltas</option><option value="step">passos</option></select></div>
+        </div>
+        <div class="btns">
+          <button id="btnMoveRev">− Mover</button>
+          <button id="btnMoveFwd" class="primary">+ Mover</button>
+        </div>
+        <div class="row">
+          <div><label for="gotoVal">Ir para posição absoluta (mesma unidade)</label><input id="gotoVal" type="number" step="any" value="0"></div>
+          <button id="btnGoto">Ir</button>
+        </div>
+        <button id="btnZero">Definir posição atual como zero</button>
+      </div>
+    </section>
+
+    <!-- Parâmetros -->
+    <section class="card needs-conn">
+      <h2>Parâmetros</h2>
+      <div class="stack">
+        <div class="row">
+          <div><label for="spdVal">Velocidade máx. (voltas/s)</label><input id="spdVal" type="number" step="0.1" min="0.01" value="1"></div>
+          <button id="btnSpd">Aplicar</button>
+        </div>
+        <div class="row">
+          <div><label for="accVal">Aceleração (voltas/s²)</label><input id="accVal" type="number" step="0.1" min="0.01" value="2"></div>
+          <button id="btnAcc">Aplicar</button>
+        </div>
+        <div class="btns">
+          <button id="btnEnable">Habilitar motor</button>
+          <button id="btnDisable">Liberar motor</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Configuração -->
+    <section class="card">
+      <h2>Configuração</h2>
+      <div class="stack">
+        <div>
+          <label for="spr">Passos por volta (200 × micropasso das chaves SW1–SW3)</label>
+          <select id="spr">
+            <option value="200">200 (passo inteiro)</option>
+            <option value="400">400 (1/2)</option>
+            <option value="800">800 (1/4)</option>
+            <option value="1600" selected>1600 (1/8)</option>
+            <option value="3200">3200 (1/16)</option>
+            <option value="6400">6400 (1/32)</option>
+          </select>
+        </div>
+        <div class="hint">Precisa bater com <code>STEPS_PER_REV</code> no firmware e com as chaves do driver.</div>
+      </div>
+    </section>
+
+    <section class="card full">
+      <button class="danger estop needs-conn" id="btnEstop">PARADA DE EMERGÊNCIA</button>
+      <div class="hint">Barra de espaço também para o motor (com rampa). Esc = parada imediata.</div>
+    </section>
+
+    <section class="card full">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+// Precisa ser igual ao firmware
+const SERVICE_UUID = "6e7a0001-5b3c-4f6a-9d2e-1c8b7a3f0e01";
+const CMD_UUID     = "6e7a0002-5b3c-4f6a-9d2e-1c8b7a3f0e01";
+const STATUS_UUID  = "6e7a0003-5b3c-4f6a-9d2e-1c8b7a3f0e01";
+const DEVICE_NAME  = "ESP-STEP";
+
+const $ = id => document.getElementById(id);
+let device = null, cmdChar = null, statusChar = null;
+let firstStatus = true;
+let jogging = 0;
+
+// ---------- utilidades ----------
+function log(msg){
+  const t = new Date().toLocaleTimeString("pt-BR");
+  const el = $("log");
+  el.textContent += `[${t}] ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
+}
+function spr(){ return parseInt($("spr").value, 10); }
+function toSteps(v){ return $("unit").value === "rev" ? Math.round(v * spr()) : Math.round(v); }
+function fmt(n, d=2){ return Number(n).toLocaleString("pt-BR",{minimumFractionDigits:d, maximumFractionDigits:d}); }
+function store(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function load(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+
+// ---------- fila de escrita (o GATT não aceita escritas simultâneas) ----------
+let writeChain = Promise.resolve();
+function send(cmd){
+  if(!cmdChar) return Promise.resolve();
+  const data = new TextEncoder().encode(cmd + "\n");
+  writeChain = writeChain
+    .then(() => cmdChar.writeValueWithResponse(data))
+    .then(() => log("→ " + cmd))
+    .catch(err => log("Erro ao enviar '" + cmd + "': " + err.message));
+  return writeChain;
+}
+
+// ---------- conexão ----------
+async function connect(){
+  if(!navigator.bluetooth){
+    showNotice("Este navegador não tem Web Bluetooth. Use Chrome ou Edge (Windows, macOS, Linux, Android). No iPhone/iPad use o app Bluefy.");
+    return;
+  }
+  try{
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }, { namePrefix: DEVICE_NAME }],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    log("Conectando a " + (device.name || "dispositivo") + "…");
+    const server  = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    cmdChar    = await service.getCharacteristic(CMD_UUID);
+    statusChar = await service.getCharacteristic(STATUS_UUID);
+    await statusChar.startNotifications();
+    statusChar.addEventListener("characteristicvaluechanged", e => onStatus(e.target.value));
+    firstStatus = true;
+    setConnected(true);
+    log("Conectado.");
+  }catch(err){
+    if(err.name !== "NotFoundError") log("Falha na conexão: " + err.message);
+    setConnected(false);
+  }
+}
+function disconnect(){
+  if(device && device.gatt.connected){ send("STOP"); setTimeout(()=>device.gatt.disconnect(), 150); }
+}
+function onDisconnected(){
+  cmdChar = statusChar = null;
+  setConnected(false);
+  log("Desconectado.");
+}
+function setConnected(on){
+  $("app").classList.toggle("disabled-ui", !on);
+  $("connPill").classList.toggle("on", on);
+  $("connText").textContent = on ? (device?.name || "Conectado") : "Desconectado";
+  $("btnConnect").textContent = on ? "Desconectar" : "Conectar";
+  $("btnConnect").classList.toggle("primary", !on);
+}
+function showNotice(t){ const n=$("notice"); n.textContent=t; n.style.display="block"; }
+
+// ---------- estado vindo do ESP32 (15 bytes, little-endian) ----------
+function onStatus(dv){
+  if(dv.byteLength < 15) return;
+  const pos   = dv.getInt32(0, true);
+  const tgt   = dv.getInt32(4, true);
+  const spd   = dv.getInt16(8, true);
+  const vmax  = dv.getUint16(10, true);
+  const acc   = dv.getUint16(12, true);
+  const flags = dv.getUint8(14);
+  const n = spr();
+  const running = !!(flags & 1), cont = !!(flags & 16);
+
+  $("roPos").textContent      = fmt(pos / n) + " v";
+  $("roPosSteps").textContent = pos.toLocaleString("pt-BR") + " passos";
+  $("roSpd").textContent      = fmt(spd / n) + " v/s";
+  $("roSpdSteps").textContent = spd.toLocaleString("pt-BR") + " passos/s";
+  if(cont && running){ $("roTgt").textContent = "∞"; $("roTgtSteps").textContent = "giro contínuo"; }
+  else { $("roTgt").textContent = fmt(tgt / n) + " v"; $("roTgtSteps").textContent = tgt.toLocaleString("pt-BR") + " passos"; }
+
+  $("fRun").classList.toggle("on", running);
+  $("fCont").classList.toggle("on", cont && running);
+  $("fEn").classList.toggle("on", !!(flags & 2));
+  $("fB1").classList.toggle("on", !!(flags & 4));
+  $("fB2").classList.toggle("on", !!(flags & 8));
+
+  if(firstStatus){ // carrega os parâmetros atuais do ESP32
+    firstStatus = false;
+    $("spdVal").value = +(vmax / n).toFixed(3);
+    $("accVal").value = +(acc / n).toFixed(3);
+  }
+}
+
+// ---------- jog (segurar para girar) ----------
+function bindHold(btn, dir){
+  const start = e => {
+    e.preventDefault();
+    if(!cmdChar || jogging) return;
+    jogging = dir; btn.classList.add("held");
+    btn.setPointerCapture?.(e.pointerId);
+    send("RUN " + dir);
+  };
+  const end = () => {
+    if(jogging !== dir) return;
+    jogging = 0; btn.classList.remove("held");
+    send("STOP");
+  };
+  btn.addEventListener("pointerdown", start);
+  ["pointerup","pointercancel","lostpointercapture"].forEach(ev => btn.addEventListener(ev, end));
+  btn.addEventListener("contextmenu", e => e.preventDefault());
+}
+bindHold($("jogFwd"), 1);
+bindHold($("jogRev"), -1);
+window.addEventListener("blur", () => { if(jogging){ jogging = 0; document.querySelectorAll(".held").forEach(b=>b.classList.remove("held")); send("STOP"); }});
+document.addEventListener("visibilitychange", () => { if(document.hidden && jogging){ jogging = 0; send("STOP"); }});
+
+// ---------- botões ----------
+$("btnConnect").onclick = () => (device && device.gatt.connected) ? disconnect() : connect();
+$("btnRunFwd").onclick  = () => send("RUN 1");
+$("btnRunRev").onclick  = () => send("RUN -1");
+$("btnStop").onclick    = () => send("STOP");
+$("btnEstop").onclick   = () => send("ESTOP");
+$("btnZero").onclick    = () => send("ZERO");
+$("btnEnable").onclick  = () => send("EN 1");
+$("btnDisable").onclick = () => send("EN 0");
+$("btnMoveFwd").onclick = () => { const s = toSteps(+$("moveVal").value); if(s) send("MOVE " + Math.abs(s)); };
+$("btnMoveRev").onclick = () => { const s = toSteps(+$("moveVal").value); if(s) send("MOVE " + (-Math.abs(s))); };
+$("btnGoto").onclick    = () => send("GOTO " + toSteps(+$("gotoVal").value));
+$("btnSpd").onclick     = () => { const v = Math.max(1, Math.round(+$("spdVal").value * spr())); send("SPEED " + v); };
+$("btnAcc").onclick     = () => { const v = Math.max(1, Math.round(+$("accVal").value * spr())); send("ACCEL " + v); };
+
+// teclado: espaço = parar, Esc = emergência
+document.addEventListener("keydown", e => {
+  if(!cmdChar || ["INPUT","SELECT"].includes(document.activeElement.tagName)) return;
+  if(e.code === "Space"){ e.preventDefault(); send("STOP"); }
+  if(e.code === "Escape"){ send("ESTOP"); }
+});
+
+// passos/volta salvos neste navegador
+const savedSpr = load("spr"); if(savedSpr) $("spr").value = savedSpr;
+$("spr").onchange = () => store("spr", $("spr").value);
+
+if(!navigator.bluetooth){
+  showNotice("Este navegador não tem Web Bluetooth. Use Chrome ou Edge (Windows, macOS, Linux, Android). No iPhone/iPad use o app Bluefy.");
+}
+log("Pronto. Clique em Conectar e escolha \"" + DEVICE_NAME + "\".");
+</script>
+</body>
+</html>
