@@ -114,6 +114,14 @@
   details summary::-webkit-details-marker{display:none}
   #log{font:11.5px/1.5 var(--mono);color:var(--muted);max-height:150px;overflow:auto;white-space:pre-wrap;margin-top:10px}
 
+  .grip{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grip .btn{height:76px;font-size:18px;border-radius:20px}
+  .banner{background:var(--accent-soft);color:var(--accent);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:500}
+  .banner.warn{background:var(--danger-soft);color:var(--danger)}
+  .banner[hidden]{display:none}
+  .tag.bad{background:var(--danger-soft);color:var(--danger)}
+  .muted{color:var(--muted);font-size:13px;font-family:var(--mono)}
+
   /* barra de emergência */
   .dock{position:fixed;left:0;right:0;bottom:0;padding:12px 18px calc(12px + env(safe-area-inset-bottom));
         background:linear-gradient(to top,var(--bg) 70%,transparent)}
@@ -157,12 +165,14 @@
     <!-- conectado -->
     <main id="main">
       <section class="card">
-        <div class="label">Posição</div>
+        <div class="label">Posição <span style="opacity:.7">· 0 = aberta</span></div>
         <div class="big" id="pos">0,00<span>voltas</span></div>
         <div class="sub" id="posSub">0 passos · 0,00 v/s</div>
         <div class="tags">
           <span class="tag" id="tRun">Parado</span>
+          <span class="tag" id="tHome">Sem calibração</span>
           <span class="tag" id="tEn">Livre</span>
+          <span class="tag bad" id="tLim" hidden>Fim de curso</span>
           <span class="tag hot" id="tB1" hidden>D25</span>
           <span class="tag hot" id="tB2" hidden>D26</span>
           <span class="tag hot" id="tSong" hidden>♪ tocando</span>
@@ -173,16 +183,16 @@
 
       <section class="card">
         <div class="jog">
-          <button class="hold" id="jogRev" aria-label="Girar sentido negativo">
+          <button class="hold" id="jogRev" aria-label="Abrir">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
           </button>
           <button class="stopbtn" id="btnStop" aria-label="Parar"><b></b></button>
-          <button class="hold" id="jogFwd" aria-label="Girar sentido positivo">
+          <button class="hold" id="jogFwd" aria-label="Fechar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
           </button>
         </div>
         <div class="row" style="margin-top:16px">
-          <span class="hint" id="jogHint">Segure para girar</span>
+          <span class="hint" id="jogHint">◀ abrir · fechar ▶ (segure)</span>
           <label class="row" style="gap:10px"><span class="hint">Contínuo</span>
             <span class="sw"><input type="checkbox" id="contMode"><span></span></span></label>
         </div>
@@ -191,13 +201,38 @@
       <div class="gap"></div>
 
       <div class="seg" id="tabs">
-        <button class="act" data-tab="move">Mover</button>
+        <button class="act" data-tab="grip">Garra</button>
+        <button data-tab="move">Manual</button>
         <button data-tab="set">Ajustes</button>
       </div>
 
       <div class="gap"></div>
 
-      <section class="card pane" id="pane-move">
+      <section class="card pane" id="pane-grip">
+        <div class="stack">
+          <div class="banner warn" id="bDir" hidden>Defina primeiro o <b>sentido da calibração</b> em Ajustes. Use as setas para descobrir para que lado o motor abre a garra.</div>
+          <div class="banner warn" id="bErr" hidden>A calibração falhou: o fim de curso não foi encontrado ou não soltou. Confira a chave e o sentido.</div>
+          <div class="grip">
+            <button class="btn" id="btnOpen">Abrir</button>
+            <button class="btn primary" id="btnClose">Fechar</button>
+          </div>
+          <button class="btn full" id="btnHome">Calibrar (ir ao fim de curso)</button>
+          <hr>
+          <div class="row"><span class="label">Passos para fechar</span><span class="muted" id="closeInfo">—</span></div>
+          <div class="field">
+            <button id="cDec" aria-label="Diminuir">−</button>
+            <input id="closeVal" type="number" inputmode="numeric" value="0">
+            <button id="cInc" aria-label="Aumentar">+</button>
+          </div>
+          <div class="two">
+            <button class="btn" id="btnUsePos">Usar posição atual</button>
+            <button class="btn primary" id="btnSaveClose">Salvar</button>
+          </div>
+          <div class="hint">Dica: calibre, feche aos poucos com a seta ▶ até prender a cânula e toque em "Usar posição atual".</div>
+        </div>
+      </section>
+
+      <section class="card pane" id="pane-move" hidden>
         <div class="stack">
           <div class="row">
             <span class="label">Distância</span>
@@ -235,8 +270,20 @@
             <input type="range" id="acc" min="0.1" max="20" step="0.1" value="2">
           </div>
           <hr>
+          <div>
+            <div style="font-weight:600">Sentido da calibração</div>
+            <div class="hint" style="margin-bottom:10px">Lado para onde o motor gira para abrir a garra e chegar ao fim de curso. Teste com cuidado: o retorno é lento e pode ser parado a qualquer momento.</div>
+            <div class="seg" id="dirSeg">
+              <button data-dir="-1">Sentido −</button><button data-dir="1">Sentido +</button>
+            </div>
+          </div>
+          <div>
+            <div class="row"><span class="label">Velocidade da calibração</span><span class="val" id="hspdOut">200 p/s</span></div>
+            <input type="range" id="hspd" min="20" max="800" step="10" value="200">
+          </div>
+          <hr>
           <div class="row">
-            <div><div style="font-weight:600">Motor energizado</div><div class="hint">Libera sozinho após 2 s parado</div></div>
+            <div><div style="font-weight:600">Motor energizado</div><div class="hint">Libera após 2 s parado (exceto fechada)</div></div>
             <span class="sw"><input type="checkbox" id="en"><span></span></span>
           </div>
           <hr>
@@ -271,7 +318,8 @@ const MAX_STEPS_S  = 8000;   // MAX_SPEED_LIMIT do firmware
 const $ = id => document.getElementById(id);
 let device = null, cmdChar = null;
 let firstStatus = true, jogging = 0, unit = "rev", songOn = false;
-let lockUntil = { spd:0, acc:0, en:0 };   // evita que o status sobrescreva o que o usuário mexeu
+let lockUntil = { spd:0, acc:0, en:0, close:0 };
+let state = {homed:false, homing:false, closeSteps:0, dirSet:false, pos:0};   // evita que o status sobrescreva o que o usuário mexeu
 
 // ---------------- util ----------------
 const nf = (n,d=2) => Number(n).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -331,11 +379,27 @@ function onStatus(dv){
   if(dv.byteLength<15) return;
   const pos=dv.getInt32(0,true), spd=dv.getInt16(8,true), vmax=dv.getUint16(10,true),
         acc=dv.getUint16(12,true), f=dv.getUint8(14), n=spr(), now=Date.now();
-  const running=!!(f&1), enabled=!!(f&2), song=!!(f&32);
+  const running=!!(f&1), enabled=!!(f&2), song=!!(f&32), homed=!!(f&64), homing=!!(f&128);
+  const f2 = dv.byteLength>=20 ? dv.getUint8(15) : 0;
+  const closeSteps = dv.byteLength>=20 ? dv.getInt32(16,true) : 0;
+  const lim=!!(f2&1), herr=!!(f2&2), dirPlus=!!(f2&4), dirSet=!!(f2&8);
+  state = {homed, homing, closeSteps, dirSet, pos};
 
   $("pos").firstChild.nodeValue = nf(pos/n);
   $("posSub").textContent = pos.toLocaleString("pt-BR")+" passos · "+nf(spd/n)+" v/s";
-  $("tRun").textContent = song ? "Música" : running ? ((f&16)?"Contínuo":"Girando") : "Parado";
+  $("tRun").textContent = song ? "Música" : homing ? "Calibrando…" : running ? ((f&16)?"Contínuo":"Girando") : "Parado";
+  $("tHome").textContent = homing ? "Calibrando…" : herr ? "Erro na calibração" : homed ? "Calibrado" : "Sem calibração";
+  $("tHome").className = "tag " + (herr ? "bad" : homed ? "hot" : "");
+  $("tLim").hidden = !lim;
+  $("bDir").hidden = dirSet; $("bErr").hidden = !herr;
+  document.querySelectorAll("#dirSeg button").forEach(b=>b.classList.toggle("act", dirSet && (+b.dataset.dir>0)===dirPlus));
+  $("btnOpen").disabled  = !homed;
+  $("btnClose").disabled = !homed || closeSteps<=0;
+  $("btnHome").disabled  = !dirSet;
+  $("btnHome").textContent = homing ? "Calibrando… (toque para parar)" : "Calibrar (ir ao fim de curso)";
+  $("btnUsePos").disabled = !homed;
+  $("closeInfo").textContent = closeSteps>0 ? closeSteps.toLocaleString("pt-BR")+" passos · "+nf(closeSteps/n)+" v" : "não definido";
+  if(firstStatus || now>lockUntil.close) $("closeVal").value = closeSteps;
   $("tRun").classList.toggle("hot", running);
   $("tEn").textContent = enabled ? "Energizado" : "Livre";
   $("tEn").classList.toggle("hot", enabled);
@@ -372,7 +436,7 @@ function bindHold(btn, dir){
 }
 function clearHeld(){ document.querySelectorAll(".held").forEach(b=>b.classList.remove("held")); }
 bindHold($("jogFwd"),1); bindHold($("jogRev"),-1);
-$("contMode").onchange = ()=>{ $("jogHint").textContent = $("contMode").checked ? "Toque para girar / parar" : "Segure para girar";
+$("contMode").onchange = ()=>{ $("jogHint").textContent = $("contMode").checked ? "◀ abrir · fechar ▶ (toque)" : "◀ abrir · fechar ▶ (segure)";
                                if(jogging){ jogging=0; clearHeld(); send("STOP"); } };
 document.addEventListener("visibilitychange",()=>{ if(document.hidden && jogging){ jogging=0; clearHeld(); send("STOP"); } });
 
@@ -382,7 +446,7 @@ $("btnEstop").onclick = ()=>{ buzz([30,40,30]); jogging=0; clearHeld(); setSnow(
 // ---------------- mover ----------------
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("act",x===b));
-  $("pane-move").hidden = b.dataset.tab!=="move"; $("pane-set").hidden = b.dataset.tab!=="set";
+  ["grip","move","set"].forEach(t=>$("pane-"+t).hidden = b.dataset.tab!==t);
 });
 document.querySelectorAll("#unitSeg button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("#unitSeg button").forEach(x=>x.classList.toggle("act",x===b));
@@ -396,6 +460,24 @@ $("moveFwd").onclick = ()=>{ const s=Math.abs(toSteps(+$("dist").value)); if(s) 
 $("moveRev").onclick = ()=>{ const s=Math.abs(toSteps(+$("dist").value)); if(s) send("MOVE -"+s); };
 $("btnGoto").onclick = ()=>send("GOTO "+toSteps(+$("gotoVal").value));
 $("btnZero").onclick = ()=>{ send("ZERO"); toast("Posição zerada"); };
+
+// ---------------- garra ----------------
+$("btnOpen").onclick  = ()=>{ buzz(10); send("OPEN"); };
+$("btnClose").onclick = ()=>{ buzz(10); send("CLOSE"); };
+$("btnHome").onclick  = ()=>{ buzz(10); send(state.homing ? "STOP" : "HOME"); };
+const editClose = v=>{ lockUntil.close=Date.now()+60000; $("closeVal").value=Math.max(0,Math.round(v)); };
+$("cInc").onclick = ()=>{ editClose(+$("closeVal").value + Math.round(spr()/16)); buzz(5); };
+$("cDec").onclick = ()=>{ editClose(+$("closeVal").value - Math.round(spr()/16)); buzz(5); };
+$("closeVal").oninput = ()=>{ lockUntil.close=Date.now()+60000; };
+$("btnUsePos").onclick = ()=>{ send("SETCLOSE"); lockUntil.close=0; toast("Posição atual salva como fechamento"); };
+$("btnSaveClose").onclick = ()=>{ send("SETCLOSE "+Math.max(0,Math.round(+$("closeVal").value))); lockUntil.close=Date.now()+800; toast("Passos de fechamento salvos"); };
+document.querySelectorAll("#dirSeg button").forEach(b=>b.onclick=()=>{
+  send("HDIR "+b.dataset.dir); toast("Sentido salvo. Toque em Calibrar.");
+});
+const savedH = load("hspd"); if(savedH) $("hspd").value = savedH;
+const showH = ()=>{ $("hspdOut").textContent = $("hspd").value+" p/s"; };
+$("hspd").oninput = showH; showH();
+$("hspd").onchange = ()=>{ store("hspd",$("hspd").value); send("HSPEED "+$("hspd").value); };
 
 // ---------------- ajustes ----------------
 function sliderMax(){ $("spd").max = Math.min(10, MAX_STEPS_S/spr()); }
